@@ -1,24 +1,43 @@
-
-# Instagram
-# https://www.instagram.com/salardev
-
-# Facebook
-# https://www.facebook.com/salarbrefki
-
 import torch
 import cv2
 import ssl
-import beepy as beep
+import winsound
+from threading import Thread
+import os
 
-class FireDectetion: 
-    def __init__(self,model_name):
+class FireDetection: 
+    def __init__(self, model_name):
         self.model = self.load_model(model_name)
         self.classes = self.model.names
         self.device = 'cuda' if torch.cuda.is_available() else 'cpu'
         print('Using Device: ', self.device)
 
+    def beep_long(self, frequency=1000, duration=500):
+        winsound.Beep(frequency, duration)
+
     def get_video_capture(self):
-        return cv2.VideoCapture('videos/vid3.mov')
+        # جرب المسار النسبي والمطلق
+        video_paths = [
+            'videos/vid3.mov',
+            './videos/vid3.mov',
+            'c:/Users/1/Desktop/Fire Detection/videos/vid3.mov',
+            os.path.join(os.getcwd(), 'videos', 'vid3.mov')
+        ]
+        
+        for path in video_paths:
+            if os.path.exists(path):
+                print(f"✓ تم العثور على الفيديو: {path}")
+                cap = cv2.VideoCapture(path)
+                if cap.isOpened():
+                    return cap
+                
+        print("✗ لم يتم العثور على الفيديو في أي من المسارات:")
+        for path in video_paths:
+            print(f"  - {path}")
+        
+        # إذا لم تجد الفيديو، استخدم الكاميرا الافتراضية (0)
+        print("\nسيتم استخدام الكاميرا الافتراضية بدلاً من ذلك...")
+        return cv2.VideoCapture(0)
 
     def load_model(self, model_name):
         ssl._create_default_https_context = ssl._create_unverified_context
@@ -36,37 +55,45 @@ class FireDectetion:
         return self.classes[int(x)]
 
     def plot_boxes(self, results, frame):
-        labels, cord = results
-        n = len(labels)
+        labels, cords = results
         x_shape, y_shape = frame.shape[1], frame.shape[0]
-        for i in range(n):
-            row = cord[i]
+        for i in range(len(labels)):
+            row = cords[i]
             if row[4] >= 0.2:
-                beep.beep(3)
+                # تشغيل الصوت في Thread منفصل حتى لا يتوقف الفيديو
+                Thread(target=self.beep_long, args=(1000, 500)).start()
                 x1, y1, x2, y2 = int(row[0]*x_shape), int(row[1]*y_shape), int(row[2]*x_shape), int(row[3]*y_shape)
-                bgr = (0, 255, 0)
-                cv2.rectangle(frame, (x1, y1), (x2, y2), bgr, 2)
-                cv2.putText(frame, self.class_to_label(labels[i]), (x1, y1-10), cv2.FONT_HERSHEY_SIMPLEX, 0.9, (255,0,0), 2)
-
+                cv2.rectangle(frame, (x1, y1), (x2, y2), (0, 255, 0), 2)
+                cv2.putText(frame, self.class_to_label(labels[i]),
+                            (x1, y1-10), cv2.FONT_HERSHEY_SIMPLEX,
+                            0.9, (255, 0, 0), 2)
         return frame
-
 
     def __call__(self):
         cap = self.get_video_capture() 
 
+        if not cap.isOpened():
+            print("خطأ: لا يمكن فتح الفيديو!")
+            return
+
         while True:
             ret, frame = cap.read()
-            # assert ret
+            if not ret:
+                print("انتهى الفيديو")
+                break
 
             results = self.score_frame(frame) 
             frame2 = self.plot_boxes(results, frame)
 
             cv2.imshow('FIRE', frame2)
             
-            if cv2.waitKey(5) & 0xFF == 27:
+            if cv2.waitKey(5) & 0xFF == 27:  # ESC للخروج
+                print("تم إيقاف البرنامج")
                 break
         
         cap.release()
+        cv2.destroyAllWindows()
 
-detector = FireDectetion(model_name='best.pt')
+
+detector = FireDetection(model_name='best.pt')
 detector()
